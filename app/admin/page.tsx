@@ -1,7 +1,7 @@
 "use client";
 
 import "./admin.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import type { AuditLog, Fine, Member, SocialProbation } from "@/lib/types";
@@ -56,6 +56,8 @@ export default function AdminPage() {
   const [userRole, setUserRole] = useState<"owner" | "admin" | "root" | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const isPrivileged = userRole === "owner" || userRole === "root";
+  const roleRef = useRef(userRole);
+  useEffect(() => { roleRef.current = userRole; }, [userRole]);
 
   const router = useRouter();
   const supabase = createClient();
@@ -79,14 +81,16 @@ export default function AdminPage() {
   }
 
   async function fetchData() {
-    const [{ data: m }, { data: f }, { data: a }, spRes, notesRes] = await Promise.all([
+    const [{ data: m }, { data: f }, spRes, notesRes] = await Promise.all([
       supabase.from("members").select("*").order("roll", { ascending: true, nullsFirst: false }).order("name"),
       // No `notes` here: view-only admins can't read that column. Owners get
       // notes from /api/admin/fines/notes (403 for admins → no notes).
       supabase.from("fines").select(`${FINE_COLUMNS}, members(name)`).order("date_issued", { ascending: false }),
-      supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
       fetch("/api/admin/social-probation").then((r) => r.ok ? r.json() : []),
-      fetch("/api/admin/fines/notes").then((r) => r.ok ? r.json() : {}).catch(() => ({})),
+      // View-only admins always get 403 here, so don't spend the query.
+      roleRef.current === "admin"
+        ? Promise.resolve({})
+        : fetch("/api/admin/fines/notes").then((r) => r.ok ? r.json() : {}).catch(() => ({})),
     ]);
     const notes: Record<string, string> = notesRes ?? {};
     setMembers(m ?? []);
@@ -97,7 +101,6 @@ export default function AdminPage() {
         member_name: fine.members?.name,
       }))
     );
-    setAuditLogs(a ?? []);
     const sp: (SocialProbation & { members?: { name: string } })[] = Array.isArray(spRes) ? spRes : [];
     setSocialProbations(
       sp.map((s) => ({
@@ -106,6 +109,16 @@ export default function AdminPage() {
       }))
     );
     setLoading(false);
+  }
+
+  // Only when the Audit tab is opened (owners/root), not on every dashboard load.
+  async function loadAuditLog() {
+    const { data } = await supabase
+      .from("audit_logs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    setAuditLogs(data ?? []);
   }
 
   async function loadEventLog() {
@@ -127,6 +140,7 @@ export default function AdminPage() {
     setTab(t);
     setMenuOpen(false);
     if (t === "events") loadEventLog();
+    if (t === "audit") loadAuditLog();
   }
 
   // loadData is deferred one microtask so its setState calls don't run during the

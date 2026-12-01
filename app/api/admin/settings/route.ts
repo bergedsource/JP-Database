@@ -2,6 +2,7 @@ import { getCurrentRole, requireAuth, requireOwner } from "@/lib/admin-auth";
 import { NEXT_SESSION_KEY, parseNextSession } from "@/lib/jp-info";
 import { createServiceClient } from "@/lib/supabase/service";
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 
 // GET /api/admin/settings — read all settings (any authenticated user)
 export async function GET() {
@@ -70,6 +71,7 @@ export async function PUT(req: NextRequest) {
     .upsert({ key, value: stored, updated_at: new Date().toISOString() });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (key === NEXT_SESSION_KEY || key === "venmo_url" || key === "venmo_handle") revalidatePath("/");
 
   if (key === NEXT_SESSION_KEY || key === "venmo_url" || key === "venmo_handle") {
     const current = await getCurrentRole();

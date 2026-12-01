@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NEXT_SESSION_KEY, parseNextSession } from "@/lib/jp-info";
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 
 // GET /api/admin/sessions — list all sessions with fine count, newest first
 export async function GET() {
@@ -93,6 +94,7 @@ export async function POST(req: NextRequest) {
   const next = parseNextSession(posted?.value);
   if (next && next.date <= date_held) {
     await service.from("settings").upsert({ key: NEXT_SESSION_KEY, value: "", updated_at: new Date().toISOString() });
+    revalidatePath("/");
   }
 
   return NextResponse.json({ id: session.id, fine_count: pendingFines?.length ?? 0 });

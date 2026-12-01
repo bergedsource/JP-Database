@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 
 export type AdminRole = "owner" | "admin" | "root" | null;
 
@@ -15,7 +16,24 @@ const busy = () =>
  * Get the current logged-in user's role from admin_roles.
  * Returns null if not authenticated or not in admin_roles.
  */
-export async function getCurrentRole(): Promise<{ userId: string; role: AdminRole; email: string } | null> {
+type CurrentRole = { userId: string; role: AdminRole; email: string } | null;
+
+// Most admin routes call requireAuth()/requireOwner() AND getCurrentRole(); each
+// used to run its own auth + admin_roles lookup. cookies() is the same object for
+// the whole request (and only that request), so key a per-request memo on it.
+const roleMemo = new WeakMap<object, Promise<CurrentRole>>();
+
+export async function getCurrentRole(): Promise<CurrentRole> {
+  const store = await cookies();
+  let p = roleMemo.get(store);
+  if (!p) {
+    p = lookupRole();
+    roleMemo.set(store, p);
+  }
+  return p;
+}
+
+async function lookupRole(): Promise<CurrentRole> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;

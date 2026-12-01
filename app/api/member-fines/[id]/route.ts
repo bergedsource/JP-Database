@@ -24,6 +24,6 @@ export async function GET(
     .order("date_issued", { ascending: false });
   if (error) return NextResponse.json([], { status: 500 });
   return NextResponse.json(data ?? [], {
-    headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" },
+    headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
   });
 }

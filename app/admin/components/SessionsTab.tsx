@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FineDetailsEditor from "./FineDetailsEditor";
 import SessionSettings from "./SessionSettings";
 import { rollMap, sortFines, type FineSort } from "./rollSort";
@@ -44,6 +44,11 @@ type SessionDetail = {
 
 export default function SessionsTab({ members, isPrivileged, refresh }: { members: Member[]; isPrivileged: boolean; refresh: () => Promise<void> }) {
   const [sessions, setSessions] = useState<JpSession[]>([]);
+  // Set after a decision; the rest of the dashboard reloads once when this tab closes.
+  const dashboardStale = useRef(false);
+  const refreshRef = useRef(refresh);
+  useEffect(() => { refreshRef.current = refresh; }, [refresh]);
+  useEffect(() => () => { if (dashboardStale.current) void refreshRef.current(); }, []);
   const [sessionView, setSessionView] = useState<"list" | "detail">("list");
   const [sessionDetail, setSessionDetail] = useState<SessionDetail | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
@@ -152,8 +157,9 @@ export default function SessionsTab({ members, isPrivileged, refresh }: { member
     });
     if (res.ok) {
       await loadSessionDetail(sessionId, true);
-      // The fine itself changed, so the Fines/Outstanding tabs' copies are now stale.
-      await refresh();
+      // The Fines/Outstanding tabs' copies are now stale; reload them once when
+      // the chair leaves this tab, not after every tap (saves disk IO on JP night).
+      dashboardStale.current = true;
     } else {
       if (previous) setLocal(previous);
       const data = await res.json().catch(() => ({}));
@@ -194,7 +200,7 @@ export default function SessionsTab({ members, isPrivileged, refresh }: { member
     if (res.ok) {
       cancelEditAmount();
       await loadSessionDetail(sessionId, true);
-      await refresh();
+      dashboardStale.current = true;
     } else {
       const data = await res.json().catch(() => ({}));
       setAmountError(data.error ?? "Couldn't save the amount. Try again.");

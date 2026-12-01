@@ -13,6 +13,6 @@ export async function GET(req: Request) {
   const body = await jpInfo(createServiceClient());
   if (!body) return NextResponse.json({ error: "Failed to load fines" }, { status: 500 });
   return NextResponse.json(body, {
-    headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" },
+    headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
   });
 }
