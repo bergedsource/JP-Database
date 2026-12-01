@@ -54,7 +54,11 @@ Scheduled jobs:
 - RLS on `fines` table still allows public anon reads directly via Supabase REST API,
   bypassing rate limiting. Fix: drop `Public can read fines` policy; switch
   `/api/member-fines/[id]` to use `createServiceClient()`.
-- `requireOwner()` + `getCurrentRole()` called back-to-back in several routes (2 DB round-trips).
-  Could be refactored to return role data from `requireOwner()` directly.
 - `fines/[id]/amount` route uses manual role check instead of `requireOwner()` — intentional
   (allows admins to edit amounts on fines they created) but inconsistent with other routes.
+
+## Disk IO (Supabase Nano)
+The free Nano compute has a tiny disk IO budget; running out freezes the DB (2026-11-16, 2026-11-30).
+- `getCurrentRole()` is memoized per request, so guards + role checks cost one lookup.
+- Homepage ISR is 300 s; public API caches 5 min. Posting/clearing the next JP calls `revalidatePath("/")`.
+- Don't add polling, per-tap full dashboard reloads, or unindexed/unbounded reads. RLS policies wrap functions in `(select ...)`.

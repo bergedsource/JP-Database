@@ -78,13 +78,16 @@ export default function HomeClient({
         })
         .catch(() => {});
     }
-    // The server copy can be up to 30 s old; refresh it (next session).
-    fetch("/api/jp-info")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: JpInfo | null) => setJpInfo(d))
-      .catch(() => {});
+    // Only when the server render couldn't load it: /api/jp-info reads the whole
+    // fines table, and the page is rebuilt (and revalidated on JP posts) anyway.
+    if (!initialInfo) {
+      fetch("/api/jp-info")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: JpInfo | null) => setJpInfo(d))
+        .catch(() => {});
+    }
     return () => { document.removeEventListener("mousedown", handleClick); };
-  }, [initialMembers, initialSettings]);
+  }, [initialMembers, initialSettings, initialInfo]);
 
   function finesFor(id: string): Promise<Fine[]> {
     if (prefetch.current?.id === id) return prefetch.current.req;
