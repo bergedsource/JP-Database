@@ -236,6 +236,10 @@ export default function HomeClient({
         .roll-badge { width: 52px; height: 52px; border-radius: 50%; background: var(--orange); color: var(--white); display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; flex: none; }
         .member-name { font-size: 22px; font-weight: 700; line-height: 1.2; }
         .member-meta { text-transform: capitalize; }
+        .name-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+        .fine-counts { display: inline-flex; gap: 8px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .fc-total { opacity: 0.45; }
+        .fc-active { color: var(--orange); }
         .back-btn { margin-left: auto; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--black); background: var(--white); font: inherit; font-weight: 600; color: var(--black); cursor: pointer; }
         .back-btn:hover { border-color: var(--orange); color: var(--orange); }
         .summary { font-size: 20px; line-height: 1.45; max-width: 600px; }
@@ -420,7 +424,15 @@ export default function HomeClient({
                   <div className="member-head">
                     {selected.roll != null && <span className="roll-badge num">{selected.roll}</span>}
                     <div>
-                      <h2 className="member-name">{selected.name}</h2>
+                      <div className="name-line">
+                        <h2 className="member-name">{selected.name}</h2>
+                        {!loading && (
+                          <span className="fine-counts num" aria-label={`${fines.length} total fines, ${currentFines.length} active`}>
+                            <span className="fc-total">{fines.length} total</span>
+                            <span className="fc-active">{currentFines.length} active</span>
+                          </span>
+                        )}
+                      </div>
                       <p className="member-meta">{selected.roll != null ? `Roll #${selected.roll}` : selected.status}</p>
                     </div>
                     <button className="back-btn" onClick={clearSelection}>New search</button>

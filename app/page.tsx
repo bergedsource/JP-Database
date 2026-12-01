@@ -5,7 +5,8 @@ import HomeClient from "./HomeClient";
 // Rebuilt at most every 30 s, so phones get the page with the JP cards, names and
 // pay links already in it instead of empty boxes that fill in later. Only the
 // curated public_* views are read (same data the public /api routes serve).
-export const revalidate = 30;
+// 5 min: each rebuild reads the database, and Nano's disk IO budget is tiny.
+export const revalidate = 300;
 
 export default async function Page() {
   let info = null, settings = null, members = null;

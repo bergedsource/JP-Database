@@ -562,7 +562,7 @@ export default function TransitionTab({ fines, currentUserId, userRole, setUserR
               </div>
               <div>Rows on sheet: {rosterSyncResult.rowsOnSheet}</div>
               <div>{rosterSyncResult.dryRun ? "Would add" : "Added"} to chapter_roster: {rosterSyncResult.rosterAdded}</div>
-              <div>{rosterSyncResult.dryRun ? "Would touch" : "Touched"} existing chapter_roster rows: {rosterSyncResult.rosterUpdated}</div>
+              <div>{rosterSyncResult.dryRun ? "Would change" : "Changed"} existing chapter_roster rows: {rosterSyncResult.rosterUpdated}</div>
               <div>
                 {rosterSyncResult.dryRun ? "Would create" : "Created"} active members: {rosterSyncResult.membersAdded.length}
                 {rosterSyncResult.membersAdded.length > 0 && (

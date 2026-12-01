@@ -70,21 +70,35 @@ function normalizeName(name: string): string {
     .trim();
 }
 
-async function fetchAllRosterRolls(service: SupabaseClient): Promise<number[]> {
+const ROSTER_COLUMNS = "roll, name, initiation_class, initiation_date, big_brother_roll, notes";
+
+async function fetchAllRoster(service: SupabaseClient): Promise<ParsedRow[]> {
   const PAGE = 1000;
-  const all: number[] = [];
+  const all: ParsedRow[] = [];
   let offset = 0;
   while (true) {
     const { data, error } = await service
       .from("chapter_roster")
-      .select("roll")
+      .select(ROSTER_COLUMNS)
+      .order("roll")
       .range(offset, offset + PAGE - 1);
-    if (error || !data) break;
-    for (const r of data as { roll: number }[]) all.push(r.roll);
+    if (error) throw new Error(`chapter_roster read failed: ${error.message}`);
+    if (!data) break;
+    all.push(...(data as ParsedRow[]));
     if (data.length < PAGE) break;
     offset += PAGE;
   }
   return all;
+}
+
+function sameRosterRow(a: ParsedRow, b: ParsedRow): boolean {
+  return (
+    a.name === b.name &&
+    a.initiation_class === b.initiation_class &&
+    a.initiation_date === b.initiation_date &&
+    a.big_brother_roll === b.big_brother_roll &&
+    a.notes === b.notes
+  );
 }
 
 function buildSheetsClient(): sheets_v4.Sheets {
@@ -210,11 +224,12 @@ export async function syncMasterRoster(args: {
 
   // chapter_roster is paginated — Supabase silently caps single .select() at 1000 rows,
   // and the table has >1000 rows. Members table is small enough to fetch in one go.
-  const [rosterRolls, { data: membersRaw }] = await Promise.all([
-    fetchAllRosterRolls(service),
+  const [rosterRows, { data: membersRaw }] = await Promise.all([
+    fetchAllRoster(service),
     service.from("members").select("id, name, roll"),
   ]);
-  const existingRosterRolls = new Set(rosterRolls);
+  const existingRoster = new Map(rosterRows.map((r) => [r.roll, r]));
+  const existingRosterRolls = new Set(existingRoster.keys());
   const membersWithRoll = (membersRaw ?? []).filter(
     (m: { roll: number | null }) => m.roll != null
   ) as { id: string; name: string; roll: number }[];
@@ -232,7 +247,12 @@ export async function syncMasterRoster(args: {
   const maxExistingRoll = Math.max(maxRosterRoll, maxMemberRoll);
 
   const newRosterRows = valid.filter((r) => !existingRosterRolls.has(r.roll));
-  const updatedRosterRows = valid.filter((r) => existingRosterRolls.has(r.roll));
+  // Only rows whose sheet values differ from the database. Rewriting all ~1000+
+  // unchanged rows every night burned the Nano disk IO budget.
+  const updatedRosterRows = valid.filter((r) => {
+    const cur = existingRoster.get(r.roll);
+    return cur !== undefined && !sameRosterRow(cur, r);
+  });
   rosterAdded = newRosterRows.length;
   rosterUpdated = updatedRosterRows.length;
   // Members to create = (a) above the current max roll AND (b) not already in members
@@ -251,8 +271,9 @@ export async function syncMasterRoster(args: {
   }
 
   const CHUNK_SIZE = 500;
-  for (let i = 0; i < valid.length; i += CHUNK_SIZE) {
-    const chunk = valid.slice(i, i + CHUNK_SIZE).map((r) => ({
+  const toWrite = [...newRosterRows, ...updatedRosterRows];
+  for (let i = 0; i < toWrite.length; i += CHUNK_SIZE) {
+    const chunk = toWrite.slice(i, i + CHUNK_SIZE).map((r) => ({
       roll: r.roll,
       name: r.name,
       initiation_class: r.initiation_class,
@@ -283,11 +304,11 @@ export async function syncMasterRoster(args: {
     });
   }
 
-  if (rosterAdded > 0 || membersAdded.length > 0) {
+  if (rosterAdded > 0 || rosterUpdated > 0 || membersAdded.length > 0) {
     await service.from("audit_logs").insert({
       admin_email: "system",
       action: "Master Roster Sync",
-      details: `${rosterAdded} new roster rows, ${rosterUpdated} touched, ${membersAdded.length} new members`,
+      details: `${rosterAdded} new roster rows, ${rosterUpdated} changed, ${membersAdded.length} new members`,
     });
   }
   await service
