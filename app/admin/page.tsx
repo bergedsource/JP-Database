@@ -142,10 +142,11 @@ export default function AdminPage() {
       .catch(() => {});
   }, []);
 
-  // Until the first load lands, retry every 5 s instead of sitting on the skeleton.
+  // Until the first load lands, retry every 45 s instead of sitting on the skeleton.
+  // Slow on purpose: fast retries pile onto a database that's already out of disk IO.
   useEffect(() => {
     if (!loading || !loadError) return;
-    const retry = setTimeout(loadData, 5000);
+    const retry = setTimeout(loadData, 45000);
     return () => clearTimeout(retry);
   }, [loading, loadError]);
 
