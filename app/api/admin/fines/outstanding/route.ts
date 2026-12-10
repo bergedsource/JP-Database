@@ -1,6 +1,7 @@
 import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 export async function POST(req: NextRequest) {
   const denied = await requireOwner();
@@ -64,5 +65,6 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  finesChanged([member_id]);
   return NextResponse.json({ success: true });
 }

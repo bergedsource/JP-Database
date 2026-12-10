@@ -2,6 +2,7 @@ import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { missedUpholdDate } from "@/lib/missed-fines";
 import { NextRequest, NextResponse } from "next/server";
+import { allFinesChanged } from "@/lib/fines-cache";
 
 // POST /api/admin/sessions/[id]/close — mark a session as closed
 export async function POST(
@@ -89,5 +90,6 @@ export async function POST(
     ]);
   }
 
+  allFinesChanged();
   return NextResponse.json({ success: true });
 }

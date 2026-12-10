@@ -2,6 +2,7 @@ import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 const PENALTY_MULTIPLIER = 1.4;
 const SOC_PRO_REASON = "Outstanding Fines (§10-270)";
@@ -80,5 +81,6 @@ export async function PUT(
     details: `${memberName} — ${fine.fine_type}: labor not completed, fine raised $${fine.amount.toFixed(2)} → $${newAmount.toFixed(2)} and moved to outstanding`,
   });
 
+  finesChanged([fine?.member_id]);
   return NextResponse.json({ success: true, amount: newAmount });
 }

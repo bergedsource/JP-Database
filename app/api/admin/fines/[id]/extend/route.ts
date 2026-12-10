@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { EXTENSION_DAYS } from "@/lib/overdue";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 // Give a pending fine another week before it's flagged overdue again.
 export async function PUT(
@@ -24,7 +25,7 @@ export async function PUT(
 
   const { data: fine } = await service
     .from("fines")
-    .select("fine_type, status, members(name)")
+    .select("fine_type, status, member_id, members(name)")
     .eq("id", id)
     .single();
 
@@ -49,5 +50,6 @@ export async function PUT(
     details: `${memberName} — ${fine.fine_type}: review extended to ${deadline.toISOString().split("T")[0]}`,
   });
 
+  finesChanged([fine?.member_id]);
   return NextResponse.json({ success: true, review_deadline: deadline.toISOString() });
 }

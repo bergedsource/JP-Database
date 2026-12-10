@@ -1,6 +1,7 @@
 import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 export async function DELETE(
   _req: NextRequest,
@@ -34,5 +35,6 @@ export async function DELETE(
     });
   }
 
+  finesChanged([id]);
   return NextResponse.json({ success: true });
 }
