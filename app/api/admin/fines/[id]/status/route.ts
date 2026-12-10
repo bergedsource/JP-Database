@@ -2,6 +2,7 @@ import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { exportFineToSheets } from "@/lib/export-to-sheets";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 const VALID_STATUSES = ["pending", "upheld", "dismissed", "overturned", "paid", "labor", "added_to_dues"];
 
@@ -66,5 +67,6 @@ export async function PUT(
     }
   }
 
+  finesChanged([fine?.member_id]);
   return NextResponse.json({ success: true });
 }

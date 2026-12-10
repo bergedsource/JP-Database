@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { syncMasterRoster } from "@/lib/sync-roster";
 import { timingSafeEqualStr } from "@/lib/timing-safe";
+import { allFinesChanged } from "@/lib/fines-cache";
 
 async function sendEmail(to: string[], subject: string, html: string) {
   if (!process.env.RESEND_API_KEY) return;
@@ -82,6 +83,7 @@ export async function GET(req: NextRequest) {
     await service.from("social_probation").delete().eq("source", "auto");
     // Delete all fines
     await service.from("fines").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    allFinesChanged();
 
     await service.from("audit_logs").insert({
       admin_email: "system",

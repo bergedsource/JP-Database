@@ -61,4 +61,5 @@ Scheduled jobs:
 The free Nano compute has a tiny disk IO budget; running out freezes the DB (2026-11-16, 2026-11-30).
 - `getCurrentRole()` is memoized per request, so guards + role checks cost one lookup.
 - Homepage ISR is 300 s; public API caches 5 min. Posting/clearing the next JP calls `revalidatePath("/")`.
+- `/api/member-fines/[id]` is cached per brother for up to an hour (`lib/fines-cache.ts`, tag `member-fines:<id>`). **Every route that writes `fines` must call `finesChanged([memberId])`** after success (or `allFinesChanged()` for table-wide writes), or brothers see stale fines for up to an hour. Never use one shared tag per write: it would wipe everyone's cache on every JP-night decision.
 - Don't add polling, per-tap full dashboard reloads, or unindexed/unbounded reads. RLS policies wrap functions in `(select ...)`.

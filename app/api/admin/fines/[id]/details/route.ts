@@ -2,6 +2,7 @@ import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 const MAX_DESCRIPTION = 1000;
 const MAX_NOTES = 5000;
@@ -38,7 +39,7 @@ export async function PUT(
   const service = createServiceClient();
   const { data: fine } = await service
     .from("fines")
-    .select("fine_type, description, notes, members(name)")
+    .select("fine_type, description, notes, member_id, members(name)")
     .eq("id", id)
     .single();
 
@@ -66,5 +67,6 @@ export async function PUT(
     });
   }
 
+  finesChanged([fine?.member_id]);
   return NextResponse.json({ success: true, description, notes: notes || null });
 }

@@ -1,29 +1,134 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Figtree } from "next/font/google";
 import type { Fine, Member } from "@/lib/types";
 import type { JpInfo } from "@/lib/jp-info";
 import type { PublicMember, PublicSettings } from "@/lib/public-data";
-import { CommonFinesCard, NextJpCard } from "./JpInfoCard";
+import { CommonFinesCard, NextJpCard, sessionWhen } from "./JpInfoCard";
 import ThemeToggle from "./ThemeToggle";
 import { haptic } from "@/lib/haptics";
 
 // Self-hosted by next/font so the CSP's font-src 'self' allows it.
 const sans = Figtree({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-sans" });
 
-// Oregon State brand palette only (no tints/shades): Beaver Orange, black, white,
-// plus the light secondaries used sparingly for status chips.
-const STATUS_CONFIG: Record<string, { bg: string; color: string; border: string }> = {
-  pending:       { bg: "#FDD26E", color: "#000000", border: "#FDD26E" }, // Candela
-  upheld:        { bg: "#D73F09", color: "#FFFFFF", border: "#D73F09" }, // Beaver Orange
-  dismissed:     { bg: "#C4D6A4", color: "#000000", border: "#C4D6A4" }, // Reindeer Moss
-  overturned:    { bg: "#C4D6A4", color: "#000000", border: "#C4D6A4" },
-  paid:          { bg: "#C6DAE7", color: "#000000", border: "#C6DAE7" }, // Moondust
-  labor:         { bg: "#B8DDE1", color: "#000000", border: "#B8DDE1" }, // Seafoam
-  added_to_dues: { bg: "#FFFFFF", color: "#000000", border: "#000000" },
+// Status chips: word + icon + line style (WCAG 1.4.1: colour is never the only cue).
+// Only "Upheld" (money owed now) is orange; Paid is solid black; not-owed is dashed.
+const ICON = {
+  alert: <><circle cx="12" cy="12" r="9" /><line x1="12" y1="7.5" x2="12" y2="13" /><line x1="12" y1="16.5" x2="12" y2="16.6" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15.5 14" /></>,
+  check: <polyline points="5 12.5 10 17.5 19 7" />,
+  x: <><line x1="7" y1="7" x2="17" y2="17" /><line x1="17" y1="7" x2="7" y2="17" /></>,
+  tool: <path d="M14.5 6.5a4 4 0 0 0 5 5L13 18a2.1 2.1 0 0 1-3-3l6.5-6.5a4 4 0 0 0-2-2z" />,
+  plus: <><line x1="12" y1="6" x2="12" y2="18" /><line x1="6" y1="12" x2="18" y2="12" /></>,
 };
+const STATUS_CHIP: Record<string, { label: string; cls: string; icon: keyof typeof ICON }> = {
+  upheld:        { label: "Upheld · owe", cls: "chip-upheld", icon: "alert" },
+  pending:       { label: "Pending", cls: "", icon: "clock" },
+  paid:          { label: "Paid", cls: "chip-paid", icon: "check" },
+  dismissed:     { label: "Dismissed · not owed", cls: "chip-void", icon: "x" },
+  overturned:    { label: "Overturned · not owed", cls: "chip-void", icon: "x" },
+  labor:         { label: "Labor", cls: "", icon: "tool" },
+  added_to_dues: { label: "Added to dues", cls: "", icon: "plus" },
+};
+
+// ── Name search: local, typo-tolerant, no database reads per keystroke ──
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+// A typed word is "near" a name word if it is within one typo (two for 8+ letters) of
+// the word's start, allowing a dropped or extra letter ("rivra" ~ "rivera").
+function nearPrefix(t: string, w: string): boolean {
+  const max = t.length >= 8 ? 2 : 1;
+  for (let len = t.length - 1; len <= t.length + 1; len++) {
+    if (len > 0 && len <= w.length && editDistance(t, w.slice(0, len)) <= max) return true;
+  }
+  return false;
+}
+// Exact, then name starts with it, then any word starts with it (or the roll #),
+// then contains it, then one typo (two for long words). Ties A–Z. Never by fines.
+function rankMembers(all: Member[], raw: string): Member[] {
+  const q = norm(raw);
+  if (!q) return [];
+  const qWords = q.split(/\s+/);
+  const scored: [number, Member][] = [];
+  for (const m of all) {
+    const name = norm(m.name);
+    const words = name.split(/\s+/);
+    let score = -1;
+    if (name === q) score = 0;
+    else if (name.startsWith(q)) score = 1;
+    else if (words.some((w) => w.startsWith(q)) || (m.roll != null && String(m.roll).startsWith(q))) score = 2;
+    else if (name.includes(q)) score = 3;
+    else if (q.length >= 4 && qWords.every((t) => words.some((w) => nearPrefix(t, w)))) score = 4;
+    if (score >= 0) scored.push([score, m]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 8).map(([, m]) => m);
+}
+
+// ── Pay links with the amount already filled in (typing it is where people slip) ──
+function venmoPayUrl(base: string, amount: number): string {
+  try {
+    const u = new URL(base);
+    if (u.protocol !== "https:" || !/(^|\.)venmo\.com$/.test(u.hostname)) return base;
+    u.searchParams.set("txn", "pay");
+    u.searchParams.set("amount", amount.toFixed(2));
+    u.searchParams.set("note", "JP fines");
+    return u.toString();
+  } catch {
+    return base;
+  }
+}
+const CASH_TAG = "$AcaciaOSU";
+const cashPayUrl = (amount: number) => `https://cash.app/${CASH_TAG}/${amount.toFixed(2)}`;
+
+// Social probation (§10-270): upheld fines over $20, or an upheld fine older than 14
+// days from when it was issued. One plain sentence with a real date, or null.
+function socProLine(fines: Fine[]): string | null {
+  const upheld = fines.filter((f) => f.status === "upheld");
+  if (upheld.length === 0) return null;
+  const total = upheld.reduce((s, f) => s + (f.amount ?? 0), 0);
+  if (total > 20) return "Upheld fines over $20 mean social probation until they’re paid.";
+  const oldest = Math.min(...upheld.map((f) => new Date(f.created_at).getTime()));
+  const due = new Date(oldest + 14 * 86400000);
+  if (due.getTime() <= Date.now()) return "An upheld fine is over 14 days old, which means social probation until it’s paid.";
+  return `Pay by ${due.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} to stay off social probation.`;
+}
+
+// The brother this phone looked up last, kept in localStorage only. Read as an
+// external store (no setState in an effect, no hydration mismatch).
+const ME_KEY = "jp-me";
+const meListeners = new Set<() => void>();
+function subscribeMe(cb: () => void) {
+  meListeners.add(cb);
+  window.addEventListener("storage", cb);
+  return () => { meListeners.delete(cb); window.removeEventListener("storage", cb); };
+}
+function readMe(): string {
+  try { return localStorage.getItem(ME_KEY) ?? ""; } catch { return ""; }
+}
+function writeMe(v: { id: string; name: string } | null) {
+  try { if (v) localStorage.setItem(ME_KEY, JSON.stringify(v)); else localStorage.removeItem(ME_KEY); } catch {}
+  meListeners.forEach((f) => f());
+}
+function parseMe(raw: string): { id: string; name: string } | null {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v.id === "string" && typeof v.name === "string" ? v : null;
+  } catch { return null; }
+}
 
 const BYLAWS_URL = "https://docs.google.com/document/d/13aVuc4zSPj-XxPeFLaBUZ_Cns-eJGTo8/edit";
 
@@ -51,6 +156,9 @@ export default function HomeClient({
     url: initialSettings?.venmo_url ?? "https://venmo.com/Dillon-Berge",
   });
   const [jpInfo, setJpInfo] = useState<JpInfo | null>(initialInfo);
+  // "Continue as …": the brother this phone looked up last (kept on the phone only).
+  const me = parseMe(useSyncExternalStore(subscribeMe, readMe, () => ""));
+  const [copied, setCopied] = useState(false);
   // Fines requested on the first touch of a name, before the tap even finishes.
   const prefetch = useRef<{ id: string; req: Promise<Fine[]> } | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -106,14 +214,18 @@ export default function HomeClient({
       setShowSuggestions(false);
       return;
     }
-    const q = value.trim().toLowerCase();
-    const matches = allMembers.filter((m) => m.name.toLowerCase().includes(q)).slice(0, 8);
+    const matches = rankMembers(allMembers, value);
     setSuggestions(matches);
-    setShowSuggestions(matches.length > 0);
+    // Open even with no matches, so "No member matches…" can say who to contact.
+    setShowSuggestions(true);
   }
 
-  async function selectMember(member: Member) {
+  async function selectMember(member: Member, from?: HTMLElement) {
     haptic();
+    // The tapped name morphs into the record's heading (view transition).
+    const nameEl = from?.querySelector<HTMLElement>(".suggestion-name");
+    if (nameEl) nameEl.style.viewTransitionName = "member-name";
+    writeMe({ id: member.id, name: member.name });
     withTransition(() => {
       setQuery(member.name);
       setShowSuggestions(false);
@@ -147,17 +259,24 @@ export default function HomeClient({
     .reduce((sum, f) => sum + (f.amount ?? 0), 0);
   const pendingFines = currentFines.filter((f) => f.status === "pending");
   const pendingTotal = pendingFines.reduce((sum, f) => sum + (f.amount ?? 0), 0);
-  const nextDay = jpInfo?.nextSession
-    ? new Date(jpInfo.nextSession.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long" })
+  const next = jpInfo?.nextSession ?? null;
+  const jpDay = next
+    ? new Date(next.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
     : "";
+  const first = selected?.name.split(/\s+/)[0] ?? "";
 
-  // One plain sentence that answers "where do I stand?" before any detail.
+  // One plain sentence that answers "where do I stand?" before any detail: the
+  // brother's first name, what he owes, and the real date, time and place of JP.
+  const one = pendingFines.length === 1;
   const summary = !selected || loading ? "" : [
-    totalOwed > 0 ? `You owe $${money(totalOwed)} now.` : "You don’t owe anything right now.",
+    totalOwed > 0 ? `${first}, you owe $${money(totalOwed)} now.` : `${first}, you don’t owe anything right now.`,
     pendingFines.length > 0
-      ? `${pendingFines.length === 1 ? "One fine" : `${pendingFines.length} fines`}${pendingTotal > 0 ? ` ($${money(pendingTotal)})` : ""} ${pendingFines.length === 1 ? "goes" : "go"} to JP${nextDay ? ` on ${nextDay}` : ""}. Come to speak to ${pendingFines.length === 1 ? "it" : "them"}; if you miss your turn, the JP Chair can uphold ${pendingFines.length === 1 ? "it" : "them"} 15 days later.`
+      ? `${one ? "One fine" : `${pendingFines.length} fines`}${pendingTotal > 0 ? ` ($${money(pendingTotal)})` : ""} ${one ? "goes" : "go"} to JP${next ? ` on ${sessionWhen(next)}` : " at the next session"}. Come speak to ${one ? "it" : "them"}; if you miss your turn, the JP Chair can uphold ${one ? "it" : "them"} 15 days later.`
       : "",
   ].filter(Boolean).join(" ");
+  const socPro = !selected || loading ? null : socProLine(fines);
+  const venmoHref = totalOwed > 0 ? venmoPayUrl(venmo.url, totalOwed) : venmo.url;
+  const cashHref = totalOwed > 0 ? cashPayUrl(totalOwed) : `https://cash.app/${CASH_TAG}`;
 
   return (
     <>
@@ -265,7 +384,6 @@ export default function HomeClient({
         .fine-meta { margin-top: 2px; font-size: 14px; line-height: 1.45; }
         .fine-meta a { font-weight: 600; }
         .fine-right { display: flex; align-items: center; gap: 12px; flex: none; }
-        .status-badge { display: inline-block; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid; text-transform: capitalize; white-space: nowrap; }
         .fine-amount { width: 72px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
         .fine-amount.void { font-weight: 500; text-decoration: line-through; }
         .past-toggle { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0; border: none; border-top: 1px solid var(--moondust); background: transparent; font: inherit; font-weight: 600; color: var(--black); cursor: pointer; }
@@ -302,6 +420,32 @@ export default function HomeClient({
         .footer a { color: var(--white); }
         .footer-inner { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-top: 28px; padding-bottom: 28px; }
         .footer-right { margin-left: auto; }
+
+        /* Status chips: a word + an icon + a line style, so colour is never the only cue.
+           Only money owed now is orange; Paid is solid black; not-owed is dashed. */
+        .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1.5px solid var(--black); background: var(--white); color: var(--black); white-space: nowrap; }
+        .chip svg { flex: none; }
+        .chip-upheld { background: var(--orange); border-color: var(--orange); color: #FFFFFF; }
+        .chip-paid { background: var(--black); border-color: var(--black); color: var(--white); }
+        .chip-void { border-style: dashed; }
+
+        /* Next JP: calendar + reminder (built on the phone, nothing hits the server) */
+        .jp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+        .jp-action { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1.5px solid currentColor; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+        .jp-action:hover { color: var(--orange); }
+
+        /* Search helpers */
+        .search-note { padding: 14px 22px; text-align: left; font-size: 15px; line-height: 1.45; }
+        .me-row { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
+        .me-chip { min-height: 44px; padding: 0 18px; border-radius: 999px; border: 2px solid var(--black); background: var(--white); color: var(--black); font: inherit; font-weight: 700; cursor: pointer; }
+        .me-chip:hover { border-color: var(--orange); color: var(--orange); }
+        .me-forget { min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--black); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+
+        /* Pay hint + social probation warning */
+        .pay-hint { font-size: 14px; line-height: 1.5; }
+        .copy-btn { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--black); font: inherit; font-size: 14px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+        .warn { display: flex; gap: 10px; align-items: flex-start; font-size: 16px; font-weight: 700; line-height: 1.45; }
+        .warn-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--orange); color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 800; }
 
         /* Instant tap feedback (phones never hover) */
         a, button, select, input, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -360,6 +504,7 @@ export default function HomeClient({
         }
         @media (prefers-reduced-motion: reduce) {
           html { scroll-behavior: auto; }
+          ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
           *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
         }
       `}</style>
@@ -396,18 +541,36 @@ export default function HomeClient({
                   onKeyDown={(e) => { if (e.key === "Enter" && suggestions[0]) selectMember(suggestions[0]); }}
                   placeholder="Search your name"
                   autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  role="combobox"
+                  aria-expanded={showSuggestions}
+                  aria-controls="member-suggestions"
+                  aria-autocomplete="list"
                 />
                 <span className="search-go" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>
                 </span>
               </div>
+              <p className="visually-hidden" role="status" aria-live="polite">
+                {query.trim() && !selected
+                  ? suggestions.length === 0 ? "No member found" : `${suggestions.length} member${suggestions.length === 1 ? "" : "s"} found`
+                  : ""}
+              </p>
+              {showSuggestions && query.trim() && suggestions.length === 0 && (
+                <div className="suggestions search-note">
+                  No member matches &ldquo;{query.trim()}&rdquo;. Check the spelling, or ask the JP Chair if your name is missing.
+                </div>
+              )}
               {showSuggestions && suggestions.length > 0 && (
-                <ul className="suggestions">
+                <ul className="suggestions" id="member-suggestions">
                   {suggestions.map((m) => (
                     <li key={m.id}>
                       <button
                         onPointerDown={() => finesFor(m.id)}
-                        onClick={() => selectMember(m)}
+                        onClick={(e) => selectMember(m, e.currentTarget)}
                         className="suggestion-item press"
                       >
                         <span className="suggestion-name">{m.name}</span>
@@ -418,6 +581,20 @@ export default function HomeClient({
                 </ul>
               )}
             </div>
+            {me && !selected && !query && (() => {
+              const m = allMembers.find((x) => x.id === me.id);
+              return m ? (
+                <div className="me-row">
+                  <span>Last looked up:</span>
+                  <button type="button" className="me-chip press" onPointerDown={() => finesFor(m.id)} onClick={() => selectMember(m)}>
+                    {m.name}
+                  </button>
+                  <button type="button" className="me-forget" onClick={() => writeMe(null)}>
+                    Forget
+                  </button>
+                </div>
+              ) : null;
+            })()}
           </header>
 
           <div className="stack" id="lookup">
@@ -428,7 +605,7 @@ export default function HomeClient({
                     {selected.roll != null && <span className="roll-badge num">{selected.roll}</span>}
                     <div>
                       <div className="name-line">
-                        <h2 className="member-name">{selected.name}</h2>
+                        <h2 className="member-name" style={{ viewTransitionName: "member-name" }}>{selected.name}</h2>
                         {!loading && (
                           <span className="fine-counts num" aria-label={`${fines.length} total fines, ${currentFines.length} active`}>
                             <span className="fc-total">{fines.length} total</span>
@@ -451,6 +628,9 @@ export default function HomeClient({
                   ) : (
                     <>
                       <p className="summary">{summary}</p>
+                      {socPro && (
+                        <p className="warn"><span className="warn-icon" aria-hidden="true">!</span><span>{socPro}</span></p>
+                      )}
                       <div className="balance-row">
                         <div>
                           {totalOwed > 0 ? (
@@ -469,21 +649,35 @@ export default function HomeClient({
                           {pendingTotal > 0 && <p className="pending-line">+ ${money(pendingTotal)} pending JP</p>}
                         </div>
                         <div className="pay-buttons">
-                          <a href={venmo.url} target="_blank" rel="noopener noreferrer" className="pay-btn pay-venmo">
+                          <a href={venmoHref} target="_blank" rel="noopener noreferrer" className="pay-btn pay-venmo" onClick={() => haptic()}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src="/venmo-logo.png" alt="" width={36} height={36} />
-                            <span className="pay-btn-text">Venmo<span className="pay-btn-handle">{venmo.handle}</span></span>
+                            <span className="pay-btn-text">{totalOwed > 0 ? `Pay $${money(totalOwed)}` : "Venmo"}<span className="pay-btn-handle">Venmo {venmo.handle}</span></span>
                           </a>
-                          <a href="https://cash.app/$AcaciaOSU" target="_blank" rel="noopener noreferrer" className="pay-btn pay-cashapp">
+                          <a href={cashHref} target="_blank" rel="noopener noreferrer" className="pay-btn pay-cashapp" onClick={() => haptic()}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src="/cashapp-logo.png" alt="" width={36} height={36} />
-                            <span className="pay-btn-text">Cash App<span className="pay-btn-handle">$AcaciaOSU</span></span>
+                            <span className="pay-btn-text">{totalOwed > 0 ? `Pay $${money(totalOwed)}` : "Cash App"}<span className="pay-btn-handle">Cash App {CASH_TAG}</span></span>
                           </a>
                         </div>
                       </div>
+                      {totalOwed > 0 && (
+                        <p className="pay-hint">
+                          Opens with ${money(totalOwed)} filled in. Set the Venmo payment to Private. It shows here as Paid once the Treasurer marks it.{" "}
+                          <button
+                            type="button"
+                            className="copy-btn"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(venmo.handle).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {});
+                            }}
+                          >
+                            {copied ? "Copied" : `Copy ${venmo.handle}`}
+                          </button>
+                        </p>
+                      )}
 
                       <div className="fine-list">
-                        {currentFines.map((f) => <FineRow key={f.id} fine={f} />)}
+                        {currentFines.map((f) => <FineRow key={f.id} fine={f} jpDay={jpDay} />)}
                         {fines.length === 0 && <p className="empty-text">No fines on record.</p>}
                         {pastFines.length > 0 && (
                           <>
@@ -491,7 +685,7 @@ export default function HomeClient({
                               {showPast ? "Hide" : "Show"} {pastFines.length} resolved fine{pastFines.length !== 1 ? "s" : ""}
                               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
                             </button>
-                            {showPast && pastFines.map((f) => <FineRow key={f.id} fine={f} />)}
+                            {showPast && pastFines.map((f) => <FineRow key={f.id} fine={f} jpDay={jpDay} />)}
                           </>
                         )}
                       </div>
@@ -527,7 +721,7 @@ export default function HomeClient({
         {/* Phone: Pay within thumb reach once a brother has found himself. */}
         {selected && !loading && totalOwed > 0 && (
           <div className="action-bar">
-            <a href={venmo.url} target="_blank" rel="noopener noreferrer" className="action-pay press">
+            <a href={venmoHref} target="_blank" rel="noopener noreferrer" className="action-pay press" onClick={() => haptic()}>
                 Pay ${money(totalOwed)}
               </a>
           </div>
@@ -605,8 +799,8 @@ function money(n: number): string {
   return n.toFixed(2);
 }
 
-function FineRow({ fine }: { fine: Fine }) {
-  const cfg = STATUS_CONFIG[fine.status] ?? { bg: "#FFFFFF", color: "#000000", border: "#000000" };
+function FineRow({ fine, jpDay }: { fine: Fine; jpDay: string }) {
+  const chip = STATUS_CHIP[fine.status] ?? { label: fine.status.replace(/_/g, " "), cls: "", icon: "plus" as const };
   const resolvedFree = ["dismissed", "overturned"].includes(fine.status);
   const issued = new Date(fine.date_issued + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return (
@@ -618,10 +812,14 @@ function FineRow({ fine }: { fine: Fine }) {
           {[fine.fining_officer, issued, fine.term].filter(Boolean).join(" · ")} ·{" "}
           <a href={BYLAWS_URL} target="_blank" rel="noopener noreferrer">Bylaws</a>
         </p>
+        {fine.status === "pending" && (
+          <p className="fine-meta"><strong>{jpDay ? `Heard at JP ${jpDay}` : "Heard at the next JP"}</strong></p>
+        )}
       </div>
       <div className="fine-right">
-        <span className="status-badge" style={{ background: cfg.bg, color: cfg.color, borderColor: cfg.border }}>
-          {fine.status.replace(/_/g, " ")}
+        <span className={`chip ${chip.cls}`}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[chip.icon]}</svg>
+          {chip.label}
         </span>
         {fine.amount != null && <span className={`fine-amount${resolvedFree ? " void" : ""}`}>${money(fine.amount)}</span>}
       </div>

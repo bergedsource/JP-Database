@@ -2,6 +2,7 @@ import { getCurrentRole } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 export async function PUT(
   req: NextRequest,
@@ -64,5 +65,6 @@ export async function PUT(
     });
   }
 
+  finesChanged([fine?.member_id]);
   return NextResponse.json({ success: true });
 }

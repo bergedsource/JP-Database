@@ -2,6 +2,7 @@ import { getCurrentRole } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 // POST /api/admin/sessions/[id]/update-fine — update a fine's status and/or amount, log the change
 //
@@ -140,6 +141,7 @@ export async function POST(
     });
   }
 
+  finesChanged([fine.member_id]);
   return NextResponse.json({
     success: true,
     ...(hasStatus ? { old_status, new_status } : {}),

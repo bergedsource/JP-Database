@@ -2,6 +2,7 @@ import { getCurrentRole, requireOwner } from "@/lib/admin-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isRateLimited, getIP, adminLimiter } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
+import { finesChanged } from "@/lib/fines-cache";
 
 export async function POST(req: NextRequest) {
   if (await isRateLimited(adminLimiter, getIP(req))) {
@@ -63,5 +64,6 @@ export async function POST(req: NextRequest) {
     details: `${fine_type} against ${names} — "${description}" (${term}${amount ? `, $${amount}` : ""})`,
   });
 
+  finesChanged(rows.map((r: { member_id: string }) => r.member_id));
   return NextResponse.json({ success: true, count: rows.length });
 }
