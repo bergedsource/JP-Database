@@ -277,6 +277,7 @@ export default function HomeClient({
   const socPro = !selected || loading ? null : socProLine(fines);
   const venmoHref = totalOwed > 0 ? venmoPayUrl(venmo.url, totalOwed) : venmo.url;
   const cashHref = totalOwed > 0 ? cashPayUrl(totalOwed) : `https://cash.app/${CASH_TAG}`;
+  const meMember = me && !selected && !query ? allMembers.find((x) => x.id === me.id) : undefined;
 
   return (
     <>
@@ -581,20 +582,17 @@ export default function HomeClient({
                 </ul>
               )}
             </div>
-            {me && !selected && !query && (() => {
-              const m = allMembers.find((x) => x.id === me.id);
-              return m ? (
-                <div className="me-row">
-                  <span>Last looked up:</span>
-                  <button type="button" className="me-chip press" onPointerDown={() => finesFor(m.id)} onClick={() => selectMember(m)}>
-                    {m.name}
-                  </button>
-                  <button type="button" className="me-forget" onClick={() => writeMe(null)}>
-                    Forget
-                  </button>
-                </div>
-              ) : null;
-            })()}
+            {meMember && (
+              <div className="me-row">
+                <span>Last looked up:</span>
+                <button type="button" className="me-chip press" onPointerDown={() => finesFor(meMember.id)} onClick={() => selectMember(meMember)}>
+                  {meMember.name}
+                </button>
+                <button type="button" className="me-forget" onClick={() => writeMe(null)}>
+                  Forget
+                </button>
+              </div>
+            )}
           </header>
 
           <div className="stack" id="lookup">
