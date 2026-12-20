@@ -13,6 +13,13 @@ export const publicLimiter = new Ratelimit({
   prefix: "rl:public",
 });
 
+// Officer fine counts on the member page. Its own bucket so a lookup (fines + counts) doesn't
+// spend two publicLimiter tokens; the route is a cached head-only count.
+export const statsLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(30, "1 m"),
+  prefix: "rl:stats",
+});
 
 // Admin export endpoint
 export const exportLimiter = new Ratelimit({

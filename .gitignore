@@ -45,3 +45,7 @@ next-env.d.ts
 
 # Roster CSV — sourced from the master spreadsheet, not version-controlled
 scripts/data/
+
+# Claude Code
+.claude/settings.local.json
+.claude/.check-failures

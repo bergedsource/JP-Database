@@ -5,8 +5,20 @@
 ## Stack
 Next.js (App Router) + TypeScript + Tailwind + Supabase + Vercel
 
+## Check your work
+- `bash scripts/check.sh` runs typecheck + lint (`--full` adds `next build`). A Stop hook runs it when you finish and CI runs it
+  on every PR. If it fails three times in a row, stop and report instead of retrying. Details: `docs/coding-process.md`.
+- UI: follow `DESIGN.md` and run `node scripts/design-lint.mjs <folder>` on what you touched, because it enforces the rules prose can't.
+- `tests/acceptance/` says what "done" means for a feature. Never edit it to make a change pass; ask the owner.
+- Reviews follow `REVIEW.md`.
+
+## Member page (`app/page.tsx` + `app/_member/`)
+- Theme lives on `<html data-theme>` (set before paint in `app/layout.tsx`), shared with /admin's `app/ThemeToggle.tsx`.
+- Public fetches must check `res.ok` and the JSON shape: a 429 or 500 body is `{error}`, not an array.
+- `/api/officer-stats/[id]` is cached 5 minutes (other brothers' fines change an officer's counts, so per-brother tags can't clear it).
+
 ## Architecture
-- **Public page** (`app/page.tsx`): member name search + fine lookup, no auth required
+- **Public page** (`app/page.tsx` + `app/_member/`): member name search + fine lookup, no auth required
 - **Admin dashboard** (`app/admin/`): tabbed interface, requires Supabase session
 - **API routes** (`app/api/`): all state mutations go through server-side route handlers
 - **Middleware** (`proxy.ts`): blocks unauthenticated access to `/admin/*` and `/api/admin/*` at the edge
@@ -51,9 +63,6 @@ Scheduled jobs:
 - IP extracted from `x-real-ip` (Vercel edge — cannot be client-spoofed in production)
 
 ## Known Issues / Tech Debt
-- RLS on `fines` table still allows public anon reads directly via Supabase REST API,
-  bypassing rate limiting. Fix: drop `Public can read fines` policy; switch
-  `/api/member-fines/[id]` to use `createServiceClient()`.
 - `fines/[id]/amount` route uses manual role check instead of `requireOwner()` — intentional
   (allows admins to edit amounts on fines they created) but inconsistent with other routes.
 

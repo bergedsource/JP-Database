@@ -1,0 +1,133 @@
+/* Member page tokens (DESIGN.md). Only four text sizes exist, so off-scale sizes are not available to the code at all.
+   Imported by app/page.tsx. Skips Tailwind preflight (globals.css already has it). Dark mode follows <html data-theme>,
+   the same switch the admin page uses (script in app/layout.tsx). */
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities" layer(utilities);
+@import "tw-animate-css";
+@import "../shadcn-variants.css";
+
+@custom-variant dark (&:where([data-theme="dark"] *));
+
+.member-portal {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: #d73f09;
+  --primary-foreground: #ffffff;
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: #d73f09;
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: #d73f09;
+  --radius: 0.625rem;
+  /* Status tints (OSU secondary palette). Meaning only, never decoration. */
+  --status-pending: #fdd26e;
+  --status-not-owed: #c4d6a4;
+  --status-paid: #c6dae7;
+  --status-labor: #b8dde1;
+  /* Social probation ONLY (DESIGN.md section 3). Contrast: danger on white 6.57, danger-strong on danger-soft 7.97. */
+  --danger: #b42318;
+  --danger-strong: #912018;
+  --danger-soft: #fef3f2;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-figtree), sans-serif;
+  font-size: 16px;
+  min-height: 100vh;
+}
+[data-theme="dark"] .member-portal {
+  --background: oklch(0.141 0.005 285.823);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.21 0.006 285.885);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.21 0.006 285.885);
+  --popover-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.274 0.006 286.033);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  /* Dark: danger-strong on danger-soft 12.38, danger on background 6.36. */
+  --danger: #f97066;
+  --danger-strong: #fecdca;
+  --danger-soft: #2a1215;
+}
+
+@theme inline {
+  /* Four sizes only (DESIGN.md section 1). */
+  --text-*: initial;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-amount: 32px;
+  --text-amount--line-height: 40px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-status-pending: var(--status-pending);
+  --color-status-not-owed: var(--status-not-owed);
+  --color-status-paid: var(--status-paid);
+  --color-status-labor: var(--status-labor);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-soft: var(--danger-soft);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base { .member-portal * { border-color: var(--border); } }
+
+.member-portal :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.member-portal button, .member-portal a { -webkit-tap-highlight-color: transparent; }
+
+/* Motion: state changes only (DESIGN.md section 7). */
+/* Start screen name field: ONE cue on first load (DESIGN.md section 7 exception). Plays once, then rests
+   on a steady 3px orange ring so the field stays the most visible thing on the screen. */
+@keyframes member-name-cue {
+  0% { box-shadow: 0 0 0 0 rgb(215 63 9 / 0.45); }
+  60% { box-shadow: 0 0 0 12px rgb(215 63 9 / 0); }
+  100% { box-shadow: 0 0 0 3px rgb(215 63 9 / 0.18); }
+}
+.member-portal .name-cue { box-shadow: 0 0 0 3px rgb(215 63 9 / 0.18); animation: member-name-cue 700ms 300ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .member-portal *, .member-portal *::before, .member-portal *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Keep the page behind the wrapper (overscroll, safe areas) on the CHOSEN theme, not the phone's.
+   Scoped with :has so /admin is untouched. */
+html[data-theme="light"] body:has(.member-portal) { background: oklch(1 0 0); }
+html[data-theme="dark"] body:has(.member-portal) { background: oklch(0.141 0.005 285.823); }
